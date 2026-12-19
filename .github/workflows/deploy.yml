@@ -1,7 +1,7 @@
-# Tests every push to main and deploys it to humi.nomadus.net.
+# Tests every push to main and deploys it to the server in DEPLOY_HOST.
 #
-# One-time setup (README, "Deploy from GitHub"), in the production environment:
-#   variables  DEPLOY_HOST          humi.nomadus.net
+# One-time setup (DEPLOY.md, "Deploy from GitHub Actions"), in the production environment:
+#   variables  DEPLOY_HOST          the server's hostname
 #              DEPLOY_PORT          optional, 22 by default
 #   secrets    DEPLOY_SSH_KEY       private half of the CI deploy key
 #              DEPLOY_KNOWN_HOSTS   ssh-keyscan output for the host

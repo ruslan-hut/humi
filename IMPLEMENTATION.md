@@ -308,6 +308,8 @@ Open questions from the original plan, answered:
 
 ## 7. Deployment
 
+Installation and CI deploys: `DEPLOY.md`.
+
 - `deploy/humi.service` — systemd, `Restart=always`, runs as its own user
 - `deploy/humi.nginx` — TLS via Let's Encrypt, proxy to `127.0.0.1:9820`
 - Only `/api/v1/readings` needs to be reachable from outside the LAN. If the

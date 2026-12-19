@@ -1,5 +1,6 @@
 # /etc/nginx/sites-available/humi, symlinked into sites-enabled.
-# Get the certificate first (certbot certonly --nginx -d humi.nomadus.net),
+# Example: replace humi.example.com with your domain. Get the certificate first
+# (certbot certonly --nginx -d humi.example.com),
 # or nginx -t fails on the missing files below. The certbot timer renews it.
 
 limit_req_zone $binary_remote_addr zone=humi_ingest:1m rate=30r/m;
@@ -7,7 +8,7 @@ limit_req_zone $binary_remote_addr zone=humi_ingest:1m rate=30r/m;
 server {
     listen 80;
     listen [::]:80;
-    server_name humi.nomadus.net;
+    server_name humi.example.com;
 
     # Nothing is served over plain http; certbot answers its own challenge.
     location / {
@@ -18,10 +19,10 @@ server {
 server {
     listen 443 ssl;
     listen [::]:443 ssl;
-    server_name humi.nomadus.net;
+    server_name humi.example.com;
 
-    ssl_certificate     /etc/letsencrypt/live/humi.nomadus.net/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/humi.nomadus.net/privkey.pem;
+    ssl_certificate     /etc/letsencrypt/live/humi.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/humi.example.com/privkey.pem;
     ssl_protocols       TLSv1.2 TLSv1.3;
 
     client_max_body_size 64k;

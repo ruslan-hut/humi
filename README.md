@@ -1,105 +1,111 @@
 # humi
 
-Home humidity and temperature monitoring for 2–5 battery-powered ESP32 nodes.
-Go service + SQLite, mobile-first Angular dashboard.
+Home humidity and temperature monitoring. A handful of battery-powered sensor
+nodes (2–5) report to a small self-hosted service; a mobile-first dashboard
+shows the current state of every room and how it changed over time.
 
-- `IMPLEMENTATION.md` — build plan, API contracts, phases
-- `HARDWARE.md` — what to order on amazon.es
-- `humidity-monitor-plan.md` — the original sketch this came from
+```
+[ESP32-C3 + SHT41]  --HTTPS POST /api/v1/readings-->  [Go service]  -->  [SQLite]
+   battery, deep sleep                                     |
+   wake → measure → POST → sleep                           +--> Angular PWA (dashboard)
+                                                           +--> alerts (planned)
+```
 
-## Run it
+## What it does
+
+- Collects relative humidity, temperature, battery voltage and WiFi signal from
+  each node. Ingest also accepts a batch, so readings buffered while offline
+  arrive in one request with their real measurement times.
+- Shows every sensor's latest values and online/offline state, and charts any
+  period with server-side bucketing, so the phone never draws more points than
+  it can show.
+- Per-sensor settings: name, reporting interval, humidity and temperature
+  thresholds (they colour the dashboard), ingest token rotation.
+- People: admin and viewer roles, single-use invite and password-reset links,
+  a list of signed-in devices that can be revoked one by one.
+
+Not built yet: sending alerts (thresholds are stored, nothing is sent),
+retention and scheduled backups, the battery-powered production nodes.
+`IMPLEMENTATION.md` has the full plan and the state of each phase.
+
+## Components
+
+**Nodes** — Seeed XIAO ESP32-C3 with an SHT41 sensor on I²C and a 2000 mAh LiPo
+charged by the board itself. Arduino framework. Each wake measures, posts
+over HTTPS with its own bearer token and goes back to deep sleep. Wiring,
+parts and power budget: `HARDWARE.md`; build and flashing: `firmware/README.md`.
+
+**Service** — one Go binary (`cmd/server`) that serves the API, the dashboard
+build and, later, the alert ticker.
+
+- `chi` router, `httprate` limits on ingest and sign-in, keyed by the client IP
+  taken from a trusted proxy only
+- SQLite (`modernc.org/sqlite`, pure Go, no cgo) with embedded migrations
+- `cleanenv` YAML configuration (`config.yml`)
+- Node tokens: 256-bit random, stored as SHA-256. UI sessions: opaque tokens in
+  an HttpOnly, SameSite=Strict cookie, 30 days sliding, bcrypt passwords
+- `nodectl` registers a node and prints its token; `userctl` prints invite and
+  reset links from the shell
+
+Everything except `/api/v1/readings` (node token) and `/api/v1/health` needs a
+signed-in session.
+
+**Dashboard** — Angular 22 PWA in `web/`: standalone components, signals,
+inline SVG charts with no chart library. Installable on a phone home screen.
+
+**Hosting** — a Linux server with systemd and nginx in front for TLS; the
+service itself listens on loopback. Only the ingest endpoint has to be reachable
+by the nodes. `DEPLOY.md` covers installation and CI deploys; `deploy/` holds
+example configuration.
+
+## Repository
+
+```
+cmd/            server, nodectl, userctl
+entity/         domain types and JSON contracts
+impl/core/      business logic
+internal/       config, database, HTTP server (handlers, middleware), helpers
+web/            Angular dashboard
+firmware/       node sketch and a board self-test
+deploy/         example config, systemd unit, nginx site, install scripts
+```
+
+## Run locally
 
 ```sh
 # backend
 go run ./cmd/server  -conf config.yml -log .
-go run ./cmd/userctl -invite admin                 # prints a one-time link for the first admin
+go run ./cmd/userctl -invite admin          # one-time link for the first admin
 
 # frontend, proxying /api to :9820
 cd web && npm install && npx ng serve
 ```
 
-Open the link, pick a username and password. Sensors, people and invites are
-managed from Settings (the gear) from then on; `nodectl` still works for
-registering a node from the shell.
+Open the link and pick a username and password. Sensors, people and invites are
+managed from Settings from then on.
 
 Or build once and let the Go binary serve the UI:
 
 ```sh
 make all
-make run          # config.yml already points web.dir at web/dist/web/browser
+make run          # config.yml points web.dir at web/dist/web/browser
 ```
 
-## Post a reading
+Register a node and post a reading by hand:
 
 ```sh
+make node SLUG=bedroom NAME=Bedroom          # prints the token once
 curl -X POST localhost:9820/api/v1/readings \
   -H "Authorization: Bearer $TOKEN" \
   -d '{"rh":54.2,"temp":21.8,"vbat":3.91,"rssi":-67}'
 ```
 
-## Status
+Tests: `make test` (`go test -race ./...`).
 
-Phases 1, 3 and 5 are done: ingest, storage, node state, bucketed series,
-dashboard and charts, sign-in with admin/viewer roles, and settings for sensors
-(name, interval, thresholds, tokens) and people (invites, reset links, devices).
-Alerts (phase 4) are specified, not built: thresholds are stored and colour the
-dashboard, but nothing is sent yet.
+## Documents
 
-Hardware received 27 Sep 2026. **Phase 2 is proven on the bench**: one XIAO +
-SHT41 on USB posts every 30 s to a server on the LAN and shows up on the
-dashboard. Next: deep sleep, battery sense and a µA measurement before
-building the rest. Firmware and flashing: `firmware/README.md`.
-
-Everything except `/api/v1/readings` (node token) and `/api/v1/health` needs a
-signed-in session: an HttpOnly, SameSite=Strict cookie, 30 days sliding.
-
-## Deploy
-
-Live at https://humi.nomadus.net (Ubuntu, nginx, Let's Encrypt).
-
-```sh
-make bundle                                   # bin/humi-bundle.tgz, amd64 + arm64
-scp bin/humi-bundle.tgz root@server:/tmp/
-# on the server:
-cd /tmp && tar xzf humi-bundle.tgz && cd bundle && sudo sh install.sh
-```
-
-`install.sh` upgrades in place and never touches an existing `config.yml` or
-database. First install only: `deploy/humi.nginx` into `sites-available` and a
-certificate from `certbot certonly --nginx`.
-
-The first admin, on the server (`web.base_url` in `/opt/humi/config.yml` makes
-the link absolute; add it by hand on a server installed before it existed):
-
-```sh
-sudo -u humi /opt/humi/bin/userctl -conf /opt/humi/config.yml -invite admin
-sudo -u humi /opt/humi/bin/userctl -conf /opt/humi/config.yml -reset <username>   # locked out
-```
-
-### Deploy from GitHub
-
-`.github/workflows/deploy.yml` tests every push to `main` (firmware and docs
-excepted) and installs it on the server with `deploy/receive.sh`, which backs
-up the database (last 5 in `/var/backups/humi`), runs `install.sh` and fails
-the run unless `/api/v1/health` answers. One-time setup:
-
-```sh
-# 1. a key only CI uses
-ssh-keygen -t ed25519 -N '' -C humi-deploy -f humi-deploy
-
-# 2. on the server, after one manual deploy of this version (it installs
-#    /usr/local/sbin/humi-receive), append to /root/.ssh/authorized_keys:
-command="/usr/local/sbin/humi-receive",restrict ssh-ed25519 AAAA... humi-deploy
-
-# 3. the host key, checked against the server's own fingerprint
-ssh-keyscan -t ed25519 humi.nomadus.net
-```
-
-On GitHub, Settings → Environments → `production`: secret `DEPLOY_SSH_KEY`
-(contents of `humi-deploy`), secret `DEPLOY_KNOWN_HOSTS` (the keyscan line),
-variable `DEPLOY_HOST` = `humi.nomadus.net`. Until the variable exists the
-deploy job is skipped. Delete the local private key once it is stored.
-
-**Upgrading from basic auth:** deploy, create the admin with the link above
-(basic auth still in front is fine), then drop the `auth_basic` lines from the
-live nginx site as in `deploy/humi.nginx` and `nginx -s reload`.
+- `IMPLEMENTATION.md` — architecture decisions, API contracts, data model, phases
+- `HARDWARE.md` — parts list, wiring, battery and power budget
+- `firmware/README.md` — building and flashing the nodes
+- `DEPLOY.md` — installing on a server and deploying from GitHub Actions
+- `humidity-monitor-plan.md` — the original sketch the project started from
