@@ -1,10 +1,10 @@
 # Implementation plan
 
-Detailed build plan derived from `humidity-monitor-plan.md`. Scope: **2–5 battery
-nodes**, current state plus statistics, **read primarily on a phone**.
+Build plan for humi. Scope: **2–5 battery nodes**, current state plus
+statistics, **read primarily on a phone**.
 
-Phases 1, 3 and 5 of the plan below are in the repository and run end to end;
-phase 2 is proven on the bench. Phases 4, 6 and 7 are specified but not built.
+Status: phases 1, 2, 3 and 5 are done and running in production; phase 7 is
+under way (two nodes in service). Phases 4 and 6 are specified but not built.
 
 ---
 
@@ -23,7 +23,7 @@ build. nginx in front terminates TLS. No container, no external broker, no time
 series database — at 5 nodes × 4 readings/hour that is 175 k rows a year, which
 SQLite does not notice.
 
-### Decisions that differ from the original plan
+### Decisions that differ from the first sketch
 
 | Topic | Original | Here | Why |
 |---|---|---|---|
@@ -45,20 +45,21 @@ SQLite does not notice.
 humi/
 ├── cmd/
 │   ├── server/main.go            # flags: -conf config.yml -log <dir>
-│   └── nodectl/main.go           # registers a node, prints its token once
+│   ├── nodectl/main.go           # registers a node, prints its token once
+│   └── userctl/main.go           # invite and password-reset links
 ├── entity/                       # domain types, JSON contracts
-├── impl/core/core.go             # business logic aggregator
+├── impl/core/                    # business logic aggregator
 ├── internal/
 │   ├── config/                   # cleanenv YAML
 │   ├── database/                 # sqlite, embedded migrations, queries
 │   ├── http-server/
 │   │   ├── api/                  # router, static file serving
-│   │   ├── handlers/             # readings, nodes, stats, service
-│   │   └── middleware/           # nodeauth, timeout
-│   └── lib/                      # logger, sl, response, clock, token
-├── web/                          # Angular 22, standalone + signals
-├── firmware/                     # ESP32 sketch
-├── deploy/                       # systemd unit, nginx site
+│   │   ├── handlers/             # readings, nodes, stats, auth, account, users, invites, service
+│   │   └── middleware/           # clientip, nodeauth, userauth, csrf, timeout
+│   └── lib/                      # logger, sl, request, response, clock, token
+├── web/                          # Angular 22, standalone + signals, PWA
+├── firmware/                     # node sketch, board self-test
+├── deploy/                       # example config, systemd unit, nginx site, install scripts
 ├── config.yml
 └── Makefile
 ```
@@ -157,8 +158,8 @@ GET    /api/v1/alerts                # history, newest first
 
 ## 4. Data model
 
-`internal/database/migrations/0001_init.sql`, applied at startup and recorded in
-`schema_migrations`.
+`internal/database/migrations/` (`0001_init.sql`, `0002_users.sql`), applied at
+startup and recorded in `schema_migrations`.
 
 - **`nodes`** — `slug`, `name`, `location`, `token_hash` (unique), `interval_s`,
   `enabled`, `created_at`, `last_seen`
@@ -169,7 +170,8 @@ GET    /api/v1/alerts                # history, newest first
 - **`rules`** — `node_id` (NULL = all nodes), `metric`, `op`, `threshold`,
   `for_min`, `enabled`
 - **`alerts`** — `rule_id`, `node_id`, `fired_at`, `resolved_at`, `value`;
-  partial index on open alerts
+  partial index on open alerts. Nothing writes it until Phase 4.
+- **`users`**, **`sessions`**, **`invites`** — Phase 5, see below
 
 Pragmas at open: `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000`,
 `foreign_keys=ON`. `MaxOpenConns(1)` — one writer, no `SQLITE_BUSY`, and read
@@ -185,7 +187,7 @@ Go service, SQLite, migrations, `POST /readings` behind a token, `GET /health`,
 `nodectl` for registering nodes. Verified end to end: single reading, batch with
 `age_s`, rejected token.
 
-### Phase 2 — one node on the bench
+### Phase 2 — one node on the bench ✅ done
 
 Breadboard, USB power, no sleep. Prove the whole path before worrying about
 current draw.
@@ -194,6 +196,10 @@ current draw.
 - `WiFi.begin()`, `HTTPClient` POST with the bearer token
 - Confirm the row lands with `sqlite3 humi.db 'SELECT * FROM readings'`
 - Only then add `esp_deep_sleep_start()`
+
+Went further than the bench: firmware 0.4.0 implements the whole outline of
+section 6 (deep sleep, sensor power gating, BSSID and DHCP lease reuse, RTC
+buffer, battery divider) and posts over HTTPS to the production server.
 
 ### Phase 3 — statistics and the dashboard ✅ done
 
@@ -212,7 +218,11 @@ current draw.
 - Mobile first: single column under 560 px, 34 px minimum touch targets,
   `env(safe-area-inset-*)`, `theme-color` per scheme.
 
-### Phase 4 — alerts and Telegram
+### Phase 4 — alerts and Telegram — not started
+
+Already in place: the `rules` and `alerts` tables, default rules seeded per
+node, thresholds edited in Settings and used to colour the dashboard, the
+`telegram` config section. Missing: the ticker, the notifier, `GET /alerts`.
 
 A goroutine on a 60 s ticker in `impl/alerts`, owned by `core`:
 
@@ -250,7 +260,10 @@ Default rules seeded for a new node: `rh > 65` for 60 min, `rh < 30` for 60 min,
   the foreground. The Go server marks hashed bundles immutable and everything
   else `no-cache`, so `ngsw.json` and `index.html` are never served stale
 
-### Phase 6 — retention and backup
+### Phase 6 — retention and backup — not started
+
+Only partly covered: every CI deploy backs up the database before installing
+(`deploy/receive.sh`, last 5 copies). No retention job, no nightly backup.
 
 Daily cron goroutine:
 
@@ -260,10 +273,12 @@ Daily cron goroutine:
 - `VACUUM` monthly
 - `sqlite3 humi.db ".backup '/backup/humi-$(date +%F).db'"` nightly, then off-box
 
-### Phase 7 — the remaining nodes
+### Phase 7 — the remaining nodes — in progress
 
 Assemble, register with `nodectl`, flash the token, place, and let it run a week
 before closing the boxes.
+
+Two nodes are in service on battery. A third needs a replacement board.
 
 ---
 
@@ -295,7 +310,7 @@ Reusing the lease brings a wake from ~3,7 s to 0,23–0,47 s typical, with a rar
 after any failed connect, so the router keeps seeing the lease renewed. A DHCP
 reservation for the node's MAC on the router removes the last conflict risk.
 
-Open questions from the original plan, answered:
+Open questions from the first sketch, answered:
 
 - **Interval** — 15 min. Indoor humidity does not move faster than that, and it
   keeps the offline detector at a usable 45 min.
@@ -321,7 +336,8 @@ Installation and CI deploys: `DEPLOY.md`.
 
 ## 8. Testing
 
-- Table-driven unit tests for the ingest validator, the bucket-widening rule and
-  the alert hysteresis state machine
+- Table-driven unit tests for the ingest validator, the bucket-widening rule,
+  auth and sessions, the client-IP resolver, and (with Phase 4) the alert
+  hysteresis state machine
 - Integration tests against a **real SQLite file** in `t.TempDir()`, never a mock
 - `go test -race ./...`; `-short` skips the integration set

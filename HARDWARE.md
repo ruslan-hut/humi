@@ -4,7 +4,7 @@ Prices and stock observed **20 Sep 2026** on amazon.es, logged in from ES.
 They move; treat them as a budget, not a quote. Everything listed below was
 showing as in stock with Prime or free delivery inside a week.
 
-> **Reality check on cost.** The original plan budgeted 10–12 € per node. That is
+> **Reality check on cost.** The first sketch budgeted 10–12 € per node. That is
 > an AliExpress price. On amazon.es it is **~33 € of parts per node**, or
 > **39–46 € all-in** once the one-time consumables are spread across 3–5 nodes.
 > If the delta matters more than the delivery time, order the MCU and sensor from

@@ -25,7 +25,7 @@ shows the current state of every room and how it changed over time.
   a list of signed-in devices that can be revoked one by one.
 
 Not built yet: sending alerts (thresholds are stored, nothing is sent),
-retention and scheduled backups, the battery-powered production nodes.
+retention and scheduled backups.
 `IMPLEMENTATION.md` has the full plan and the state of each phase.
 
 ## Components
@@ -108,4 +108,3 @@ Tests: `make test` (`go test -race ./...`).
 - `HARDWARE.md` — parts list, wiring, battery and power budget
 - `firmware/README.md` — building and flashing the nodes
 - `DEPLOY.md` — installing on a server and deploying from GitHub Actions
-- `humidity-monitor-plan.md` — the original sketch the project started from

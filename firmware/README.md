@@ -4,9 +4,9 @@ ESP32-C3, Arduino framework, built and flashed with `arduino-cli`.
 
 - `selftest/` — chip info, WiFi scan, I²C scan and a live SHT4x reading.
   Flash it onto every board and sensor before assembly.
-- `node/` — the node. Currently the **bench build** (phase 2): USB power, no
-  deep sleep, POST every `interval_s`. The wake cycle and RTC-memory buffer of
-  section 6 of `../IMPLEMENTATION.md` come next.
+- `node/` — the node: the wake cycle of section 6 of `../IMPLEMENTATION.md`
+  (deep sleep, BSSID and DHCP lease reuse, RTC buffer of unsent readings,
+  battery voltage) and HTTPS POST to the server.
 
 ## Build and flash
 
