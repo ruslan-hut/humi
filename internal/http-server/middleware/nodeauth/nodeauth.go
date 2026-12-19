@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"humi/entity"
+	"humi/internal/http-server/middleware/clientip"
 	"humi/internal/lib/response"
 	"humi/internal/lib/sl"
 )
@@ -34,7 +35,7 @@ func New(log *slog.Logger, auth Authenticator) func(next http.Handler) http.Hand
 
 			node, err := auth.Authenticate(r.Context(), token)
 			if err != nil {
-				log.Warn("rejected ingest", slog.String("remote", r.RemoteAddr))
+				log.Warn("rejected ingest", slog.String("remote", clientip.From(r)))
 				response.Fail(w, r, http.StatusUnauthorized, "unknown token")
 				return
 			}

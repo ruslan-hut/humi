@@ -27,6 +27,7 @@ import (
 	"humi/internal/http-server/handlers/service"
 	"humi/internal/http-server/handlers/stats"
 	"humi/internal/http-server/handlers/users"
+	"humi/internal/http-server/middleware/clientip"
 	"humi/internal/http-server/middleware/csrf"
 	"humi/internal/http-server/middleware/nodeauth"
 	"humi/internal/http-server/middleware/timeout"
@@ -59,10 +60,15 @@ func New(conf *config.Config, log *slog.Logger, handler Handler) error {
 	// address; local runs keep them plain.
 	cookies := userauth.Cookies{Secure: conf.Env != "local", MaxAge: entity.SessionTTL}
 
+	clientIP, err := clientip.NewResolver(conf.Listen.TrustedProxies)
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
+	}
+
 	router := chi.NewRouter()
 	router.Use(timeout.Timeout(10))
 	router.Use(middleware.RequestID)
-	router.Use(middleware.RealIP)
+	router.Use(clientIP.Middleware)
 	router.Use(middleware.Recoverer)
 	router.Use(render.SetContentType(render.ContentTypeJSON))
 	router.Use(func(next http.Handler) http.Handler {
@@ -77,14 +83,14 @@ func New(conf *config.Config, log *slog.Logger, handler Handler) error {
 
 		// Ingest is the only endpoint exposed to the internet: token + rate limit.
 		r.Group(func(r chi.Router) {
-			r.Use(httprate.LimitByIP(conf.Ingest.RatePerMin, time.Minute))
+			r.Use(httprate.LimitBy(conf.Ingest.RatePerMin, time.Minute, clientip.Key))
 			r.Use(nodeauth.New(log, handler))
 			r.Post("/readings", readings.Ingest(log, handler))
 		})
 
 		// Signing in and redeeming invite links: public, rate limited.
 		r.Group(func(r chi.Router) {
-			r.Use(httprate.LimitByIP(authPerMin, time.Minute))
+			r.Use(httprate.LimitBy(authPerMin, time.Minute, clientip.Key))
 			r.Use(csrf.Require)
 			r.Post("/auth/login", auth.Login(log, handler, cookies))
 			r.Get("/auth/invites/{token}", auth.Invite(log, handler))

@@ -14,6 +14,8 @@ type Config struct {
 	Listen struct {
 		BindIP string `yaml:"bind_ip" env-default:"127.0.0.1"`
 		Port   string `yaml:"port" env-default:"9820"`
+		// TrustedProxies may set X-Real-IP / X-Forwarded-For; loopback always can.
+		TrustedProxies []string `yaml:"trusted_proxies"`
 	} `yaml:"listen"`
 	Database struct {
 		Path string `yaml:"path" env-default:"humi.db"`
